@@ -1,0 +1,29 @@
+{
+    "profile": {
+        "name": "Guru",
+        "nicknames": [
+            "Gurum",
+            "Vinoth"
+        ],
+        "positions": [
+            "Team Leader",
+            "Developer"
+        ]
+    },
+    "alerts": {
+        "personal_mentions": true,
+        "custom_keywords": [
+            "Assignment",
+            "Deadline",
+            "Presentation",
+            "hello"
+        ],
+        "enabled": true
+    },
+    "questions": {
+        "notify_general": true,
+        "notify_specific": true,
+        "enabled": true
+    },
+    "locked": true
+}
