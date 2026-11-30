@@ -1,72 +1,76 @@
-
 import re
 from thefuzz import fuzz
 
 from user_profile import get_config, get_identity_words
-
-
-def normalize_text(text):
-    """Normalize text before matching."""
-    text = (text or "").casefold()
-    text = re.sub(r"\s+", " ", text)
-    return text.strip()
+from language_processor import normalize_text, get_keyword_variants
 
 
 def is_keyword_match(keyword, caption, threshold=88):
-    keyword = normalize_text(keyword)
-    caption = normalize_text(caption)
+    """Match a keyword/alias against a mixed Tamil-English caption."""
+    caption_normalized = normalize_text(caption)
+    if not caption_normalized:
+        return False, 0, ""
 
-    if not keyword or not caption:
-        return False, 0
+    best_score = 0
+    best_variant = ""
 
-    # Exact matching works better for short words.
-    if len(keyword) <= 3:
-        pattern = r"(?<!\w)" + re.escape(keyword) + r"(?!\w)"
-        matched = re.search(pattern, caption) is not None
-        return matched, 100 if matched else 0
+    for variant in get_keyword_variants(keyword):
+        if not variant:
+            continue
 
-    # First check exact phrase matching.
-    if keyword in caption:
-        return True, 100
+        # Short words need exact word-boundary matching to avoid false alerts.
+        if len(variant) <= 3:
+            pattern = r"(?<!\w)" + re.escape(variant) + r"(?!\w)"
+            if re.search(pattern, caption_normalized, flags=re.UNICODE):
+                return True, 100, variant
+            continue
 
-    # Fuzzy matching for longer words and phrases.
-    score = fuzz.partial_ratio(keyword, caption)
+        # Exact phrase match first.
+        if variant in caption_normalized:
+            return True, 100, variant
 
-    return score >= threshold, score
+        # Fuzzy match handles minor ASR spelling/transcription errors.
+        score = fuzz.partial_ratio(variant, caption_normalized)
+        if score > best_score:
+            best_score = score
+            best_variant = variant
+
+    return best_score >= threshold, best_score, best_variant
 
 
-def detect_alerts(caption):
+def detect_alerts(caption, threshold=88):
+    """Detect personal mentions and custom keywords in Tamil/English/Tanglish."""
     config = get_config()
-
-    alerts = config["alerts"]
+    alerts = config.get("alerts", {})
 
     if not alerts.get("enabled", True):
         return []
 
     detected = []
+    seen = set()
 
-    # Personal name, nicknames and positions.
-    if alerts.get("personal_mentions", True):
-        for word in get_identity_words():
-            matched, score = is_keyword_match(word, caption)
-
-            if matched:
+    def check_words(words, alert_type):
+        for word in words:
+            matched, score, matched_as = is_keyword_match(
+                word, caption, threshold
+            )
+            key = (alert_type, str(word).casefold())
+            if matched and key not in seen:
+                seen.add(key)
                 detected.append({
-                    "type": "PERSONAL_MENTION",
+                    "type": alert_type,
                     "keyword": word,
-                    "score": score
+                    "matched_as": matched_as,
+                    "score": score,
                 })
 
-    # Custom alert keywords.
-    for word in alerts.get("custom_keywords", []):
-        matched, score = is_keyword_match(word, caption)
+    if alerts.get("personal_mentions", True):
+        check_words(get_identity_words(), "PERSONAL_MENTION")
 
-        if matched:
-            detected.append({
-                "type": "CUSTOM_KEYWORD",
-                "keyword": word,
-                "score": score
-            })
+    check_words(
+        alerts.get("custom_keywords", []),
+        "CUSTOM_KEYWORD"
+    )
 
     return detected
 
